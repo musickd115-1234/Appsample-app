@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>発表者ランダム選出ルーレット</title>
+    <!-- Google Fonts: 親しみやすく視認性の高い日本語フォント -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* カスタムフォントとアニメーション定義 */
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: linear-gradient(135deg, #f0f4ff 0%, #e0e7ff 50%, #fae8ff 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 決定時のポップインアニメーション */
+        @keyframes popReveal {
+            0% {
+                transform: scale(0.5) rotate(-5deg);
+                opacity: 0;
+            }
+            60% {
+                transform: scale(1.15) rotate(2deg);
+                opacity: 1;
+            }
+            80% {
+                transform: scale(0.95) rotate(-1deg);
+            }
+            100% {
+                transform: scale(1) rotate(0deg);
+                opacity: 1;
+            }
+        }
+
+        .animate-pop {
+            animation: popReveal 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* シャッフル中の鼓動アニメーション */
+        @keyframes pulseFast {
+            0%, 100% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.04);
+            }
+        }
+
+        .animate-shuffling {
+            animation: pulseFast 0.15s infinite ease-in-out;
+        }
+
+        /* 紙吹雪用キャンバス */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        /* ボタンの立体感と押し心地 */
+        .btn-3d {
+            transition: all 0.15s ease;
+            box-shadow: 0 6px 0 #3730a3, 0 12px 20px rgba(79, 70, 229, 0.3);
+        }
+        .btn-3d:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 0 #3730a3, 0 15px 25px rgba(79, 70, 229, 0.4);
+        }
+        .btn-3d:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #3730a3, 0 5px 10px rgba(79, 70, 229, 0.2);
+        }
+        .btn-3d:disabled {
+            background-color: #9ca3af;
+            box-shadow: 0 4px 0 #6b7280;
+            cursor: not-allowed;
+            transform: translateY(2px);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4 sm:p-6 text-slate-800">
+
+    <!-- 紙吹雪エフェクト用Canvas -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- メインコンテナ -->
+    <main class="w-full max-w-xl bg-white/90 backdrop-blur-md rounded-3xl shadow-2xl border border-white p-6 sm:p-10 relative z-10">
+        
+        <!-- ヘッダー -->
+        <header class="text-center mb-6">
+            <div class="inline-flex items-center justify-center px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs sm:text-sm font-bold mb-2">
+                🎤 プレゼン順番決めツール
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight">
+                発表者ランダム選出
+            </h1>
+            <p class="text-sm text-slate-500 mt-1">
+                ボタンを押して次の発表者を楽しく決定しよう！
+            </p>
+        </header>
+
+        <!-- 候補者バッジ一覧（ステータス表示） -->
+        <section class="mb-6" aria-label="発表候補者リスト">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-400 mb-2 px-1">
+                <span>候補者メンバー（5名）</span>
+                <span id="remaining-count">残り: 5名</span>
+            </div>
+            <div id="candidates-container" class="grid grid-cols-5 gap-2">
+                <!-- JSで動的に生成されます -->
+            </div>
+        </section>
+
+        <!-- メインステージ（発表者表示エリア） -->
+        <section class="relative bg-gradient-to-b from-slate-900 to-indigo-950 rounded-2xl p-6 sm:p-10 text-center shadow-inner mb-8 overflow-hidden border-4 border-indigo-200">
+            <!-- 背景の装飾光 -->
+            <div id="stage-glow" class="absolute inset-0 bg-radial from-indigo-500/20 to-transparent opacity-0 transition-opacity duration-500"></div>
+            
+            <p id="order-label" class="text-indigo-300 font-bold text-sm sm:text-base tracking-widest uppercase mb-2 h-6">
+                READY?
+            </p>
+            
+            <!-- 名前表示テキスト -->
+            <div class="min-h-[5rem] sm:min-h-[6rem] flex items-center justify-center">
+                <div id="display-name" class="text-4xl sm:text-6xl font-extrabold text-white tracking-wider drop-shadow-md">
+                    ？？？
+                </div>
+            </div>
+
+            <p id="sub-message" class="text-slate-400 text-xs sm:text-sm mt-3 h-5">
+                下の「選出」ボタンを押してください
+            </p>
+        </section>
+
+        <!-- アクションボタンエリア -->
+        <div class="flex flex-col sm:flex-row gap-3 justify-center items-center">
+            <button id="select-btn" class="btn-3d w-full sm:w-2/3 py-4 px-8 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xl sm:text-2xl tracking-wider flex items-center justify-center gap-2 select-none">
+                <span id="btn-icon">🎲</span>
+                <span id="btn-text">選出する！</span>
+            </button>
+            
+            <button id="reset-btn" class="w-full sm:w-1/3 py-4 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-600 font-bold text-sm sm:text-base transition-colors flex items-center justify-center gap-1 select-none" title="順番とメンバーをリセット">
+                <span>🔄</span>
+                <span>リセット</span>
+            </button>
+        </div>
+
+        <!-- 選出履歴リスト -->
+        <section id="history-section" class="mt-8 pt-6 border-t border-slate-100 hidden">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-slate-600 flex items-center gap-1.5">
+                    <span>📋</span> 決定した発表順
+                </h2>
+                <button id="shuffle-members-btn" class="text-xs text-indigo-600 hover:text-indigo-800 font-bold underline">
+                    別の5名に変更
+                </button>
+            </div>
+            <ol id="history-list" class="space-y-2">
+                <!-- 選出された順にここに追加されます -->
+            </ol>
+        </section>
+
+    </main>
+
+    <!-- サウンドON/OFFトグル -->
+    <footer class="mt-4 text-center">
+        <button id="sound-toggle" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/70 hover:bg-white text-slate-600 text-xs font-bold shadow-sm transition">
+            <span id="sound-icon">🔊</span>
+            <span id="sound-label">効果音: ON</span>
+        </button>
+    </footer>
+
+    <script>
+        /**
+         * 発表者ランダム選出アプリケーション ロジック
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // 日本のよくある姓リスト（ランダム生成用）
+            const JAPANESE_SURNAMES = [
+                '佐藤', '鈴木', '高橋', '田中', '伊藤',
+                '渡辺', '山本', '中村', '小林', '加藤',
+                '吉田', '山田', '佐々木', '山口', '松本',
+                '井上', '木村', '林', '斎藤', '清水',
+                '山崎', '森', '池田', '橋本', '阿部'
+            ];
+
+            // アプリケーションの状態管理
+            let candidates = [];       // 全5名の候補者リスト
+            let remaining = [];        // 未選出の候補者リスト
+            let selectedOrder = [];    // 選出済みの発表順リスト
+            let isAnimating = false;   // アニメーション実行中フラグ
+            let soundEnabled = true;   // 効果音フラグ
+
+            // DOM要素の取得
+            const candidatesContainer = document.getElementById('candidates-container');
+            const remainingCountEl = document.getElementById('remaining-count');
+            const orderLabelEl = document.getElementById('order-label');
+            const displayNameEl = document.getElementById('display-name');
+            const subMessageEl = document.getElementById('sub-message');
+            const stageGlowEl = document.getElementById('stage-glow');
+            const selectBtn = document.getElementById('select-btn');
+            const btnIcon = document.getElementById('btn-icon');
+            const btnText = document.getElementById('btn-text');
+            const resetBtn = document.getElementById('reset-btn');
+            const historySection = document.getElementById('history-section');
+            const historyList = document.getElementById('history-list');
+            const shuffleMembersBtn = document.getElementById('shuffle-members-btn');
+            const soundToggleBtn = document.getElementById('sound-toggle');
+            const soundIcon = document.getElementById('sound-icon');
+            const soundLabel = document.getElementById('sound-label');
+
+            // Web Audio API コンテキスト（ユーザー操作時に初期化）
+            let audioCtx = null;
+
+            /**
+             * Web Audio API を使ったシンセサイザー効果音
+             */
+            function playSound(type) {
+                if (!soundEnabled) return;
+                try {
+                    if (!audioCtx) {
+                        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                    if (audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+
+                    const now = audioCtx.currentTime;
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+
+                    if (type === 'tick') {
+                        // ルーレット回転音（ピッ）
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(600 + Math.random() * 200, now);
+                        gain.gain.setValueAtTime(0.08, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                        osc.start(now);
+                        osc.stop(now + 0.05);
+                    } else if (type === 'win') {
+                        // 決定ファンファーレ（タララーン♪）
+                        const notes = [523.25, 659.25, 783.99, 1046.50]; // ド・ミ・ソ・高いド
+                        notes.forEach((freq, idx) => {
+                            const o = audioCtx.createOscillator();
+                            const g = audioCtx.createGain();
+                            o.type = 'triangle';
+                            o.frequency.setValueAtTime(freq, now + idx * 0.08);
+                            g.gain.setValueAtTime(0.15, now + idx * 0.08);
+                            g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.4);
+                            o.connect(g);
+                            g.connect(audioCtx.destination);
+                            o.start(now + idx * 0.08);
+                            o.stop(now + idx * 0.08 + 0.4);
+                        });
+                    }
+                } catch (e) {
+                    // オーディオ再生エラーは無視して進行
+                    console.warn('Audio playback skipped:', e);
+                }
+            }
+
+            /**
+             * 5名の日本姓を重複なくランダムに生成
+             */
+            function generateNewCandidates() {
+                const shuffled = [...JAPANESE_SURNAMES].sort(() => Math.random() - 0.5);
+                return shuffled.slice(0, 5);
+            }
+
+            /**
+             * アプリケーションの初期化・リセット
+             */
+            function initApp(generateNewNames = false) {
+                if (isAnimating) return;
+
+                if (generateNewNames || candidates.length === 0) {
+                    candidates = generateNewCandidates();
+                }
+
+                remaining = [...candidates];
+                selectedOrder = [];
+
+                // UIリセット
+                orderLabelEl.textContent = 'READY?';
+                orderLabelEl.className = 'text-indigo-300 font-bold text-sm sm:text-base tracking-widest uppercase mb-2 h-6';
+                displayNameEl.textContent = '？？？';
+                displayNameEl.className = 'text-4xl sm:text-6xl font-extrabold text-white tracking-wider drop-shadow-md';
+                subMessageEl.textContent = '下の「選出する！」ボタンを押してください';
+                stageGlowEl.classList.remove('opacity-100');
+                stageGlowEl.classList.add('opacity-0');
+
+                selectBtn.disabled = false;
+                btnIcon.textContent = '🎲';
+                btnText.textContent = '選出する！';
+
+                historySection.classList.add('hidden');
+                historyList.innerHTML = '';
+
+                renderCandidateBadges();
+            }
+
+            /**
+             * 候補者5名のバッジ描画（選出済みはグレーアウト）
+             */
+            function renderCandidateBadges() {
+                candidatesContainer.innerHTML = '';
+                remainingCountEl.textContent = `残り: ${remaining.length}名`;
+
+                candidates.forEach(name => {
+                    const isSelected = !remaining.includes(name);
+                    const badge = document.createElement('div');
+                    
+                    if (isSelected) {
+                        badge.className = 'py-2 px-1 rounded-xl bg-slate-100 text-slate-400 text-center text-xs sm:text-sm font-bold line-through border border-slate-200 transition-all duration-300';
+                    } else {
+                        badge.className = 'py-2 px-1 rounded-xl bg-indigo-50 text-indigo-700 text-center text-xs sm:text-sm font-bold border border-indigo-200 shadow-sm transition-all duration-300';
+                    }
+                    badge.textContent = name;
+                    candidatesContainer.appendChild(badge);
+                });
+            }
+
+            /**
+             * 選出ボタンクリック時のメイン演出と抽選処理
+             */
+            function handleSelectClick() {
+                if (isAnimating || remaining.length === 0) return;
+
+                isAnimating = true;
+                selectBtn.disabled = true;
+                resetBtn.disabled = true;
+
+                const currentTurn = selectedOrder.length + 1;
+                orderLabelEl.textContent = `第 ${currentTurn} 発表者 抽選中...`;
+                orderLabelEl.className = 'text-amber-300 font-bold text-sm sm:text-base tracking-widest mb-2 h-6 animate-pulse';
+                subMessageEl.textContent = 'ドキドキ...';
+                stageGlowEl.classList.remove('opacity-100');
+                stageGlowEl.classList.add('opacity-0');
+
+                // 今回の当選者を事前にランダム決定
+                const winnerIndex = Math.floor(Math.random() * remaining.length);
+                const winnerName = remaining[winnerIndex];
+
+                // 残り1名の場合は演出時間を少し短くしてテンポ良く
+                const totalSteps = remaining.length === 1 ? 10 : 22;
+                let step = 0;
+
+                displayNameEl.className = 'text-4xl sm:text-6xl font-extrabold text-indigo-200 tracking-wider animate-shuffling';
+
+                // ルーレットアニメーション（徐々に減速する再帰タイマー）
+                function rollStep() {
+                    step++;
+                    
+                    // シャッフル表示用の名前（残り候補が1人でも全候補からダミー表示して盛り上げる）
+                    const pool = remaining.length > 1 ? remaining : candidates;
+                    let randomPreview = pool[Math.floor(Math.random() * pool.length)];
+                    
+                    // 連続で同じ名前が出ないように調整
+                    if (randomPreview === displayNameEl.textContent && pool.length > 1) {
+                        randomPreview = pool[(pool.indexOf(randomPreview) + 1) % pool.length];
+                    }
+
+                    displayNameEl.textContent = randomPreview;
+                    playSound('tick');
+
+                    if (step < totalSteps) {
+                        // 終盤に向けて間隔を広げる（イージング効果）
+                        const progress = step / totalSteps;
+                        const delay = 45 + Math.pow(progress, 2.5) * 180;
+                        setTimeout(rollStep, delay);
+                    } else {
+                        // 決定処理へ
+                        finalizeSelection(winnerName, winnerIndex, currentTurn);
+                    }
+                }
+
+                rollStep();
+            }
+
+            /**
+             * 発表者確定時のUI更新と紙吹雪演出
+             */
+            function finalizeSelection(winnerName, winnerIndex, currentTurn) {
+                // 状態更新
+                remaining.splice(winnerIndex, 1);
+                selectedOrder.push(winnerName);
+
+                // ステージ表示を豪華に切り替え
+                orderLabelEl.textContent = `🎉 第 ${currentTurn} 発表者 🎉`;
+                orderLabelEl.className = 'text-amber-400 font-extrabold text-base sm:text-lg tracking-widest mb-2 h-6';
+                
+                displayNameEl.textContent = `${winnerName} さん`;
+                displayNameEl.className = 'text-4xl sm:text-6xl font-extrabold text-amber-300 tracking-wider drop-shadow-[0_4px_12px_rgba(251,191,36,0.5)] animate-pop';
+                
+                stageGlowEl.classList.remove('opacity-0');
+                stageGlowEl.classList.add('opacity-100');
+
+                // 効果音＆紙吹雪
+                playSound('win');
+                launchConfetti();
+
+                // バッジと履歴の更新
+                renderCandidateBadges();
+                appendHistoryItem(currentTurn, winnerName);
+
+                // ボタン状態復帰
+                isAnimating = false;
+                resetBtn.disabled = false;
+
+                if (remaining.length > 0) {
+                    selectBtn.disabled = false;
+                    btnIcon.textContent = '🎲';
+                    btnText.textContent = '次の発表者を選出';
+                    subMessageEl.textContent = `残り ${remaining.length} 名です`;
+                } else {
+                    selectBtn.disabled = true;
+                    btnIcon.textContent = '✅';
+                    btnText.textContent = '全員決定しました！';
+                    subMessageEl.textContent = 'すべての発表順が決まりました！';
+                }
+            }
+
+            /**
+             * 選出履歴リストへのアイテム追加
+             */
+            function appendHistoryItem(orderNum, name) {
+                historySection.classList.remove('hidden');
+
+                const li = document.createElement('li');
+                li.className = 'flex items-center justify-between bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-2.5 animate-pop';
+                
+                // 順番に応じたバッジカラー
+                const badgeColors = [
+                    'bg-amber-400 text-amber-950',
+                    'bg-indigo-500 text-white',
+                    'bg-emerald-500 text-white',
+                    'bg-sky-500 text-white',
+                    'bg-purple-500 text-white'
+                ];
+                const colorClass = badgeColors[(orderNum - 1) % badgeColors.length];
+
+                li.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-full ${colorClass} font-extrabold text-xs flex items-center justify-center shadow-sm">
+                            ${orderNum}
+                        </span>
+                        <span class="font-bold text-slate-800 text-base sm:text-lg">${name} さん</span>
+                    </div>
+                    <span class="text-xs font-bold text-slate-400">決定済み</span>
+                `;
+                historyList.appendChild(li);
+            }
+
+            /**
+             * 軽量・高品質な紙吹雪アニメーション（Canvas）
+             */
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            let particles = [];
+            let confettiAnimId = null;
+
+            function resizeCanvas() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+
+            function launchConfetti() {
+                const colors = ['#f59e0b', '#6366f1', '#ec4899', '#10b981', '#3b82f6', '#f43f5e'];
+                for (let i = 0; i < 65; i++) {
+                    particles.push({
+                        x: canvas.width / 2 + (Math.random() - 0.5) * 120,
+                        y: canvas.height * 0.45,
+                        vx: (Math.random() - 0.5) * 16,
+                        vy: (Math.random() - 1) * 14 - 4,
+                        size: Math.random() * 8 + 5,
+                        color: colors[Math.floor(Math.random() * colors.length)],
+                        rotation: Math.random() * 360,
+                        vRot: (Math.random() - 0.5) * 12,
+                        gravity: 0.35,
+                        drag: 0.96,
+                        opacity: 1
+                    });
+                }
+                if (!confettiAnimId) {
+                    updateConfetti();
+                }
+            }
+
+            function updateConfetti() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                particles.forEach((p, index) => {
+                    p.vx *= p.drag;
+                    p.vy = p.vy * p.drag + p.gravity;
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rotation += p.vRot;
+
+                    if (p.y > canvas.height * 0.85) {
+                        p.opacity -= 0.03;
+                    }
+
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate((p.rotation * Math.PI) / 180);
+                    ctx.globalAlpha = Math.max(0, p.opacity);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+                    ctx.restore();
+
+                    if (p.opacity <= 0 || p.y > canvas.height + 20) {
+                        particles.splice(index, 1);
+                    }
+                });
+
+                if (particles.length > 0) {
+                    confettiAnimId = requestAnimationFrame(updateConfetti);
+                } else {
+                    confettiAnimId = null;
+                }
+            }
+
+            // イベントリスナー登録
+            selectBtn.addEventListener('click', handleSelectClick);
+            resetBtn.addEventListener('click', () => initApp(false));
+            shuffleMembersBtn.addEventListener('click', () => initApp(true));
+
+            soundToggleBtn.addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+                soundLabel.textContent = soundEnabled ? '効果音: ON' : '効果音: OFF';
+            });
+
+            // キーボードのスペースキー/Enterキーでも操作可能に
+            document.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && document.activeElement !== resetBtn) {
+                    e.preventDefault();
+                    if (!selectBtn.disabled) {
+                        handleSelectClick();
+                    }
+                }
+            });
+
+            // 初回起動（5名を自動生成してスタート）
+            initApp(true);
+        });
+    </script>
+</body>
+</html>
